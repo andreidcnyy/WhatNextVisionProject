@@ -1,0 +1,60 @@
+VehicleOrderBatch:
+
+global class VehicleOrderBatch implements Database.Batchable<sObject> {
+
+    global Database.QueryLocator start(Database.BatchableContext bc) {
+        // Query pending Vehicle Orders
+        return Database.getQueryLocator([
+            SELECT Id, Status__c, Vehicle__c
+            FROM Vehicle_Order__c
+            WHERE Status__c = 'Pending'
+        ]);
+    }
+
+    global void execute(Database.BatchableContext bc, List<Vehicle_Order__c> orderList) {
+
+        Set<Id> vehicleIds = new Set<Id>();
+
+        // Collect all vehicle IDs from orders
+        for (Vehicle_Order__c order : orderList) {
+            if (order.Vehicle__c != null) {
+                vehicleIds.add(order.Vehicle__c);
+            }
+        }
+
+        if (!vehicleIds.isEmpty()) {
+
+            // Query vehicles from the Vh__c object
+            Map<Id, Vh__c> vehicleMap = new Map<Id, Vh__c>(
+                [SELECT Id, Stock_Quantity__c FROM Vh__c WHERE Id IN :vehicleIds]
+            );
+
+            List<Vehicle_Order__c> ordersToUpdate = new List<Vehicle_Order__c>();
+            List<Vh__c> vehiclesToUpdate = new List<Vh__c>();
+
+            // Process each order
+            for (Vehicle_Order__c order : orderList) {
+                Vh__c veh = vehicleMap.get(order.Vehicle__c);
+                if (veh != null && veh.Stock_Quantity__c > 0) {
+                    order.Status__c = 'Confirmed';
+                    veh.Stock_Quantity__c -= 1;
+
+                    ordersToUpdate.add(order);
+                    vehiclesToUpdate.add(veh);
+                }
+            }
+
+            // Bulk update orders and vehicles
+            if (!ordersToUpdate.isEmpty()) {
+                update ordersToUpdate;
+            }
+            if (!vehiclesToUpdate.isEmpty()) {
+                update vehiclesToUpdate;
+            }
+        }
+    }
+
+    global void finish(Database.BatchableContext bc) {
+        System.debug('Vehicle Order Batch job completed.');
+    }
+}
